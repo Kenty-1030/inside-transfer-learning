@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>層の凍結と忘却 — どこを動かし、どこを守るか | Inside Transfer Learning</title>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1><span class="en">03</span>層の凍結と忘却 — どこを動かし、どこを守るか</h1>
+  <p class="lead">ファインチューニングで「どの層を更新し、どの層を凍結するか」「学習率をどこまで下げるか」を変えると、転移先の精度と、元ドメインの知識の忘れ方がどう変わるかを観察します。</p>
+</header>
+
+<p class="hint" id="prep" style="margin:0 0 12px">事前学習済みモデルを準備中…</p>
+
+<div class="bar">
+  <span class="lbl">凍結の設定:</span>
+  <button id="p0" class="on" onclick="setFreeze([false,false,false],0)">全層を更新</button>
+  <button id="p1" onclick="setFreeze([true,false,false],1)">第1層を凍結</button>
+  <button id="p2" onclick="setFreeze([true,true,false],2)">出力層のみ更新</button>
+  <span class="spacer"></span>
+  <label class="lbl" for="lrR">学習率</label>
+  <input type="range" id="lrR" min="1" max="16" value="8" step="1" style="width:110px" oninput="reset()">
+  <span class="mono" id="lrV" style="font-size:13px;min-width:44px">0.08</span>
+</div>
+
+<div class="bar">
+  <label class="lbl" for="nR">ドメインBのデータ数</label>
+  <input type="range" id="nR" min="4" max="40" value="8" step="2" style="width:130px" oninput="reset()">
+  <span class="mono" id="nV" style="font-size:13px;min-width:24px">8</span>
+  <span class="spacer"></span>
+  <button onclick="play()">▶ ファインチューニングを再生</button>
+  <button onclick="stop()">◼ 停止</button>
+  <button onclick="reset()">↺ リセット</button>
+  <span class="mono lbl" id="epochV" style="min-width:120px">epoch 0 / 400</span>
+</div>
+
+<div class="grid3">
+  <div class="panel">
+    <p class="plabel">転移先ドメインBへの当てはまり</p>
+    <canvas id="bC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat">Bの汎化誤差: <b class="mono" id="bV">—</b></p>
+  </div>
+  <div class="panel">
+    <p class="plabel">元ドメインAをどれだけ忘れたか</p>
+    <canvas id="aC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat">Aの汎化誤差: <b class="mono" id="aV">—</b>（事前学習直後はほぼ0）</p>
+  </div>
+</div>
+
+<div class="grid3">
+  <div class="panel">
+    <p class="plabel">誤差の推移（<span style="color:#D85A30">B</span> / <span style="color:#1D9E75">A</span>、対数スケール）</p>
+    <canvas id="lossC" width="280" height="170" style="cursor:default"></canvas>
+  </div>
+  <div class="panel">
+    <p class="plabel">層ごとの重み変化量 ‖ΔW‖ / ‖W₀‖</p>
+    <div id="bars" style="padding:8px 0"></div>
+    <p class="note">事前学習直後の重みからの相対変化。凍結した層は0のまま動かない</p>
+  </div>
+</div>
+
+<h2>前段は「汎用部品」、後段は「組み立て」</h2>
+<p>まず「全層を更新」のまま再生し、右下のバーを見てください。凍結しなくても、<strong>出力に近い層ほど大きく動き、入力に近い層はあまり動かない</strong>のが分かります。①で見たとおり前段は汎用部品なので、似たドメインへの転移では作り直す必要が薄いのです。ファインチューニングで前段を凍結する慣行は、この性質を明示的に設計に落とし込んだものです。</p>
+
+<h2>少データでは凍結が過学習を防ぐ</h2>
+<p>データ数を4〜8点にして、「全層を更新」と「第1層を凍結」「出力層のみ更新」を比べてみてください。更新する重みの数が減るほど、少ない点に引きずられて暴れる余地が減ります。ただし凍結しすぎると表現力が足りず、ドメインの違いを吸収しきれないこともあります——タスクの近さとデータ量に応じた匙加減が、ファインチューニング設計の中心です。</p>
+
+<h2>破滅的忘却と学習率</h2>
+<p>右上のパネルは、ファインチューニング中のモデルを<strong>元のドメインA</strong>に当て続けたものです。全層を高い学習率で更新すると、Bに合う代わりにAへの誤差がみるみる悪化します。これが<strong>破滅的忘却</strong>です。学習率を下げる（スライダーを左へ）か前段を凍結すると、Bへの適応は少しゆっくりになる代わりに、Aの知識が保たれることを確認してください。実務のファインチューニングで事前学習より1〜2桁小さい学習率を使うのは、この「出発点の知識を壊しすぎない」ためです。</p>
+
+<footer>
+  前: <a href="finetune-vs-scratch.html">② ファインチューニング vs スクラッチ</a> ・ <a href="../index.html">学習の地図に戻る</a>
+</footer>
+
+</div>
+<script src="mlp.js"></script>
+<script src="nav.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const TOTAL=400;
+let pre=null,ft,ref,dataB,timer=null,epoch=0,bHist=[],aHist=[],freeze=[false,false,false];
+const bP=new Plot($('bC')),aP=new Plot($('aC'));
+const dataA=sampleData(fnA,60,0.03,11);
+const LAYERS=['第1層 (1→16)','第2層 (16→16)','出力層 (16→1)'];
+
+let preModel=new MLP([1,16,16,1],5),preEp=0;
+function prep(){
+  for(let i=0;i<250;i++)preModel.trainEpoch(dataA.xs,dataA.ys,0.08);
+  preEp+=250;
+  if(preEp<2500){setTimeout(prep,0)}
+  else{pre=preModel;$('prep').textContent='事前学習済みモデルの準備完了（ドメインA 60点 × 2500エポック学習済み）';reset()}
+}
+function setFreeze(f,btn){
+  freeze=f;
+  for(let i=0;i<3;i++)$('p'+i).className=i===btn?'on':'';
+  reset();
+}
+function lr(){return +$('lrR').value/100}
+function reset(){
+  stop();
+  $('lrV').textContent=lr().toFixed(2);
+  $('nV').textContent=$('nR').value;
+  dataB=sampleData(fnB,+$('nR').value,0.03,22);
+  ft=pre?pre.clone():new MLP([1,16,16,1],5);
+  ft.frozen=freeze.slice();
+  ref=ft.clone();
+  epoch=0;bHist=[];aHist=[];
+  render();
+}
+function render(){
+  $('epochV').textContent='epoch '+epoch+' / '+TOTAL;
+  bP.clear();
+  bP.curve(fnB,PLOT_COLORS.true,1.5,[5,4]);
+  bP.points(dataB.xs,dataB.ys,'rgba(44,44,42,0.55)');
+  bP.curve(x=>ft.forward(x),PLOT_COLORS.pos,2.5);
+  aP.clear();
+  aP.curve(fnA,PLOT_COLORS.true,1.5,[5,4]);
+  aP.points(dataA.xs,dataA.ys,'rgba(44,44,42,0.3)',2);
+  aP.curve(x=>ft.forward(x),PLOT_COLORS.teal,2.5);
+  $('bV').textContent=ft.genErr(fnB).toFixed(4);
+  $('aV').textContent=ft.genErr(fnA).toFixed(4);
+  drawLossChart($('lossC'),[bHist,aHist],[PLOT_COLORS.pos,PLOT_COLORS.teal],Math.ceil(TOTAL/4));
+  const d=ft.layerDelta(ref),mx=Math.max(0.05,...d);
+  $('bars').innerHTML=d.map((v,i)=>
+    '<div style="display:flex;align-items:center;gap:8px;margin:6px 0">'+
+    '<span style="font-size:11.5px;color:var(--sub);width:110px">'+LAYERS[i]+(freeze[i]?'（凍結）':'')+'</span>'+
+    '<div style="flex:1;height:14px;background:var(--paper);border-radius:4px;overflow:hidden">'+
+    '<div style="width:'+(v/mx*100)+'%;height:100%;background:'+(freeze[i]?'var(--line-strong)':'#D85A30')+'"></div></div>'+
+    '<span class="mono" style="font-size:11px;width:44px;text-align:right">'+v.toFixed(3)+'</span></div>'
+  ).join('');
+}
+function play(){
+  if(timer||!pre)return;
+  if(epoch>=TOTAL)reset();
+  timer=setInterval(()=>{
+    for(let i=0;i<4;i++)ft.trainEpoch(dataB.xs,dataB.ys,lr());
+    epoch+=4;
+    bHist.push(ft.genErr(fnB));
+    aHist.push(ft.genErr(fnA));
+    if(epoch>=TOTAL)stop();
+    render();
+  },30);
+}
+function stop(){if(timer){clearInterval(timer);timer=null}}
+reset();prep();
+</script>
+</body>
+</html>

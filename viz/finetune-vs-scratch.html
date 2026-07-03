@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ファインチューニング vs スクラッチ — 少ないデータでの勝負 | Inside Transfer Learning</title>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1><span class="en">02</span>ファインチューニング vs スクラッチ — 少ないデータでの勝負</h1>
+  <p class="lead">同じ少量のドメインBデータに対して、「ランダム初期化から学習」と「事前学習済みの重みから学習（ファインチューニング）」を同時にスタートさせ、競争させます。</p>
+</header>
+
+<div class="bar">
+  <label class="lbl" for="nR">ドメインBのデータ数</label>
+  <input type="range" id="nR" min="4" max="60" value="8" step="2" style="width:130px" oninput="reset()">
+  <span class="mono" id="nV" style="font-size:13px;min-width:30px">8</span>
+  <span class="spacer"></span>
+  <button id="playBtn" onclick="play()">▶ 同時に学習を再生</button>
+  <button onclick="stop()">◼ 停止</button>
+  <button onclick="reset()">↺ リセット</button>
+  <span class="mono lbl" id="epochV" style="min-width:120px">epoch 0 / 400</span>
+</div>
+
+<p class="hint" id="prep" style="margin:0 0 12px">事前学習済みモデルを準備中…</p>
+
+<div class="grid3">
+  <div class="panel">
+    <p class="plabel"><span style="color:#378ADD">■</span> スクラッチ（ランダム初期化から）</p>
+    <canvas id="scC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat">汎化誤差: <b class="mono" id="scV">—</b></p>
+  </div>
+  <div class="panel">
+    <p class="plabel"><span style="color:#D85A30">■</span> ファインチューニング（①の重みから）</p>
+    <canvas id="ftC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat">汎化誤差: <b class="mono" id="ftV">—</b></p>
+  </div>
+  <div class="panel">
+    <p class="plabel">汎化誤差の推移（対数スケール）</p>
+    <canvas id="lossC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat" id="verdict">再生を押すと競争が始まります</p>
+  </div>
+</div>
+
+<h2>スタート地点がすべてを変える</h2>
+<p>両者は同じネットワーク構造・同じデータ・同じ学習率で、違いは<strong>重みの初期値だけ</strong>です。スクラッチはランダムな値から出発するため、まず「滑らかな曲線を表現する部品」を作るところから学ばなければなりません。ファインチューニングは①で獲得済みの部品を持って出発するので、やるべきことは「組み立ての微調整」だけ。再生した瞬間から、オレンジの曲線はすでにそれらしい形をしていることに注目してください。</p>
+
+<h2>データが少ないほど差が開く</h2>
+<p>データ数のスライダーを4〜8点にしてリセット→再生してみてください。スクラッチは点の間で暴れたり（過学習）、そもそも形を作れなかったりします。一方ファインチューニングは、事前学習で得た「滑らかであるべき」という暗黙の制約（帰納バイアス）が効くため、わずかな点でも真の関数に近づきます。<strong>学習に必要なデータ量を大幅に削減できる</strong>——これがファインチューニングの実用上の最大の価値で、データ収集にコストがかかる実世界のタスク（新しい地点でのセンサー計測など）で特に効きます。</p>
+<p>逆にデータ数を60点まで増やすと、スクラッチも最終的には追いつくことも確認できます。転移学習の恩恵は「データが希少なとき」に最も大きいのです。</p>
+
+<footer>
+  前: <a href="pretraining.html">① 事前学習</a> ・ 次: <a href="freezing.html">③ 層の凍結と忘却</a>
+</footer>
+
+</div>
+<script src="mlp.js"></script>
+<script src="nav.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const TOTAL=400,LR=0.08;
+let pre=null,scratch,ft,dataB,timer=null,epoch=0,scHist=[],ftHist=[];
+const scP=new Plot($('scC')),ftP=new Plot($('ftC'));
+const dataA=sampleData(fnA,60,0.03,11);
+
+// 事前学習をUIを固めないよう分割実行
+let preModel=new MLP([1,16,16,1],5),preEp=0;
+function prep(){
+  for(let i=0;i<250;i++)preModel.trainEpoch(dataA.xs,dataA.ys,LR);
+  preEp+=250;
+  if(preEp<2500){setTimeout(prep,0)}
+  else{pre=preModel;$('prep').textContent='事前学習済みモデルの準備完了（ドメインA 60点 × 2500エポック学習済み）';reset()}
+}
+function reset(){
+  stop();
+  const n=+$('nR').value;
+  $('nV').textContent=n;
+  dataB=sampleData(fnB,n,0.03,22);
+  scratch=new MLP([1,16,16,1],7);
+  ft=pre?pre.clone():new MLP([1,16,16,1],5);
+  epoch=0;scHist=[];ftHist=[];
+  render();
+}
+function render(){
+  $('epochV').textContent='epoch '+epoch+' / '+TOTAL;
+  for(const[P,m]of[[scP,scratch],[ftP,ft]]){
+    P.clear();
+    P.curve(fnB,PLOT_COLORS.true,1.5,[5,4]);
+    P.points(dataB.xs,dataB.ys,'rgba(44,44,42,0.55)');
+    P.curve(x=>m.forward(x),m===scratch?PLOT_COLORS.neg:PLOT_COLORS.pos,2.5);
+  }
+  const se=scratch.genErr(fnB),fe=ft.genErr(fnB);
+  $('scV').textContent=se.toFixed(4);
+  $('ftV').textContent=fe.toFixed(4);
+  drawLossChart($('lossC'),[scHist,ftHist],[PLOT_COLORS.neg,PLOT_COLORS.pos],Math.ceil(TOTAL/4));
+  if(epoch>0){
+    $('verdict').innerHTML='epoch '+epoch+' 時点: ファインチューニングの誤差はスクラッチの <b>'+(fe/se<1?Math.round(se/fe*10)/10+'分の1':'—')+'</b>';
+  }
+}
+function play(){
+  if(timer||!pre)return;
+  if(epoch>=TOTAL)reset();
+  timer=setInterval(()=>{
+    for(let i=0;i<4;i++){
+      scratch.trainEpoch(dataB.xs,dataB.ys,LR);
+      ft.trainEpoch(dataB.xs,dataB.ys,LR);
+    }
+    epoch+=4;
+    scHist.push(scratch.genErr(fnB));
+    ftHist.push(ft.genErr(fnB));
+    if(epoch>=TOTAL)stop();
+    render();
+  },30);
+}
+function stop(){if(timer){clearInterval(timer);timer=null}}
+reset();prep();
+</script>
+</body>
+</html>

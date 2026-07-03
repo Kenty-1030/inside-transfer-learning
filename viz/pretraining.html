@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>事前学習 — 重みという「知識」 | Inside Transfer Learning</title>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1><span class="en">01</span>事前学習 — 重みという「知識」</h1>
+  <p class="lead">データが豊富なドメインAでニューラルネットを本当に学習させ、「学習された重み」の中身と、それを別のドメインBにそのまま当てると何が起きるかを観察します。</p>
+</header>
+
+<div class="bar">
+  <button id="playBtn" onclick="play()">▶ 事前学習を再生</button>
+  <button onclick="stop()">◼ 停止</button>
+  <button onclick="reset()">↺ リセット</button>
+  <span class="mono lbl" id="epochV" style="min-width:130px">epoch 0 / 2500</span>
+  <span class="spacer"></span>
+  <button id="applyBtn" onclick="toggleB()" disabled>学習済みモデルをドメインBに当てる</button>
+</div>
+
+<div class="grid3">
+  <div class="panel">
+    <p class="plabel" id="mainLabel">ドメインA（60点）とモデルの予測曲線</p>
+    <canvas id="mainC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat" id="mainStat">点線 = 真の関数、<span style="color:#1D9E75">緑</span> = モデルの予測</p>
+  </div>
+  <div class="panel">
+    <p class="plabel">隠れ層が獲得した基底関数（16本）</p>
+    <canvas id="basisC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="note">第2隠れ層の各ユニットの活性を入力xに対して描いたもの。学習が進むと、出力を組み立てるための滑らかな「部品」に育っていく</p>
+  </div>
+  <div class="panel">
+    <p class="plabel">学習損失（対数スケール）</p>
+    <canvas id="lossC" width="280" height="200" style="cursor:default"></canvas>
+    <p class="stat">損失: <b class="mono" id="lossV">—</b></p>
+  </div>
+</div>
+
+<h2>重みは「知識」の器</h2>
+<p>再生を押すと、ランダムな重みから始まったモデル（1→16→16→1の小さな全結合ネット）が、ドメインAの60点に合うように勾配降下で重みを更新していきます。左の予測曲線がデータに吸い付いていく間、中央の基底関数も形を変えていることに注目してください。<strong>学習の成果はこの重みの数値の中にすべて入っています</strong>——「学習済みモデル」とは、この数値の集合のことです。</p>
+
+<h2>前段の層は「汎用部品」になる</h2>
+<p>中央のパネルは、出力の一歩手前の隠れ層が作る16本の曲線です。最終出力はこの16本の重み付き和で組み立てられます。重要なのは、この部品は<strong>ドメインAの正解そのものではなく、滑らかな関数を表現するための汎用的な材料</strong>だということ。CNNなら浅い層のエッジ検出器がこれに当たります。似た性質のドメインなら同じ部品で組み立て直せる——これが転移学習が成立する根拠です。</p>
+
+<h2>ドメインが変わると、そのままでは合わない</h2>
+<p>学習完了後に「ドメインBに当てる」を押すと、左のパネルがドメインBのデータに切り替わります。予測曲線は変わらないので、赤い縦線（残差）が示すとおり大きく外れます。これが<strong>ドメインシフト</strong>——撮影地点やカメラが変われば、同じモデルでも精度が落ちる、という状況の最小モデルです。ここでゼロから学習し直すか、この重みを出発点に少ないデータで直すか。次のページで両者を競争させます。</p>
+
+<footer>
+  次: <a href="finetune-vs-scratch.html">② ファインチューニング vs スクラッチ</a>
+</footer>
+
+</div>
+<script src="mlp.js"></script>
+<script src="nav.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const TOTAL=2500,LR=0.08;
+let model,dataA,dataB,timer=null,epoch=0,lossHist=[],showB=false;
+const mainP=new Plot($('mainC')),basisP=new Plot($('basisC'),-1.15,1.15);
+
+function reset(){
+  stop();
+  model=new MLP([1,16,16,1],5);
+  dataA=sampleData(fnA,60,0.03,11);
+  dataB=sampleData(fnB,40,0.03,22);
+  epoch=0;lossHist=[];showB=false;
+  $('applyBtn').disabled=true;
+  $('applyBtn').className='';
+  render();
+}
+function render(){
+  $('epochV').textContent='epoch '+epoch+' / '+TOTAL;
+  mainP.clear();
+  if(!showB){
+    $('mainLabel').textContent='ドメインA（60点）とモデルの予測曲線';
+    mainP.curve(fnA,PLOT_COLORS.true,1.5,[5,4]);
+    mainP.points(dataA.xs,dataA.ys,'rgba(44,44,42,0.55)');
+    mainP.curve(x=>model.forward(x),PLOT_COLORS.teal,2.5);
+    $('mainStat').innerHTML='点線 = 真の関数、<span style="color:#1D9E75">緑</span> = モデルの予測';
+  }else{
+    $('mainLabel').textContent='同じモデルをドメインBに適用（赤線 = 残差）';
+    mainP.curve(fnB,PLOT_COLORS.true,1.5,[5,4]);
+    mainP.residuals(dataB.xs,dataB.ys,x=>model.forward(x),'rgba(216,90,48,0.6)');
+    mainP.points(dataB.xs,dataB.ys,'rgba(44,44,42,0.55)');
+    mainP.curve(x=>model.forward(x),PLOT_COLORS.teal,2.5);
+    $('mainStat').innerHTML='ドメインBでの汎化誤差: <b class="mono">'+model.genErr(fnB).toFixed(4)+'</b>（A側では '+model.genErr(fnA).toFixed(4)+'）';
+  }
+  basisP.clear();
+  for(let u=0;u<16;u++){
+    basisP.curve(x=>model.hidden(x,1)[u],'rgba(29,158,117,0.4)',1.5);
+  }
+  drawLossChart($('lossC'),[lossHist],[PLOT_COLORS.teal],Math.ceil(TOTAL/25));
+  $('lossV').textContent=lossHist.length?lossHist[lossHist.length-1].toExponential(2):'—';
+}
+function play(){
+  if(timer)return;
+  if(epoch>=TOTAL)reset();
+  timer=setInterval(()=>{
+    let l=0;
+    for(let i=0;i<25;i++)l=model.trainEpoch(dataA.xs,dataA.ys,LR);
+    epoch+=25;lossHist.push(l);
+    if(epoch>=TOTAL){
+      stop();
+      $('applyBtn').disabled=false;
+      $('applyBtn').className='on';
+    }
+    render();
+  },30);
+}
+function stop(){if(timer){clearInterval(timer);timer=null}}
+function toggleB(){showB=!showB;$('applyBtn').textContent=showB?'ドメインAの表示に戻す':'学習済みモデルをドメインBに当てる';render()}
+reset();
+</script>
+</body>
+</html>

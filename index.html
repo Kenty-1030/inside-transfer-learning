@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inside Transfer Learning — 転移学習の「中身」を観る</title>
+<meta name="description" content="事前学習・ファインチューニング・層の凍結・破滅的忘却を、ブラウザ内で本当にニューラルネットを学習させながら理解するインタラクティブ可視化集">
+<link rel="stylesheet" href="viz/theme.css">
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1><span class="en">Inside Transfer Learning</span>転移学習の「中身」を観る</h1>
+  <p class="lead">事前学習した重みを別のドメインに持ち込むと何が起き、ファインチューニングは何を直しているのか。フレームワークなし・ブラウザだけで、小さなニューラルネットを<strong>その場で本当に学習させながら</strong>観察する可視化集です。ビルド・インストール不要。</p>
+</header>
+
+<h2>推奨順路</h2>
+<p>①から順に進むと、「学習済みの重みとは何か」→「なぜ少ないデータで済むのか」→「どの層をどれだけ動かすべきか」の順に理解が積み上がります。すべてのページに ▶ 再生ボタンがあり、学習の過程がアニメーションで進みます。</p>
+
+<div class="cards">
+  <a class="card" href="viz/pretraining.html">
+    <span class="no">01</span>
+    <p class="t">事前学習 — 重みという「知識」</p>
+    <p class="d">データ豊富なドメインAでネットを学習させ、隠れ層が獲得する「汎用部品（基底関数）」の育ち方を観る。学習後、そのモデルを別のドメインBに当てて、ドメインシフトで何が起きるかを確かめる。</p>
+  </a>
+  <a class="card" href="viz/finetune-vs-scratch.html">
+    <span class="no">02</span>
+    <p class="t">ファインチューニング vs スクラッチ — 少ないデータでの勝負</p>
+    <p class="d">同じ少量のドメインBデータで、ランダム初期化と事前学習済み初期化を同時にスタートさせて競争。データ数スライダーを絞るほど差が開き、「必要データ量の削減」というFTの価値が見える。</p>
+  </a>
+  <a class="card" href="viz/freezing.html">
+    <span class="no">03</span>
+    <p class="t">層の凍結と忘却 — どこを動かし、どこを守るか</p>
+    <p class="d">凍結する層と学習率を変えながらファインチューニングし、層ごとの重み変化量、転移先の精度、元ドメインの破滅的忘却がどう連動するかを観る。</p>
+  </a>
+</div>
+
+<h2>設計の方針</h2>
+<p><strong>実学習</strong> — 表示される曲線・損失・重み変化はすべて、その場でJavaScriptが本当に勾配降下で学習した結果です。あらかじめ用意した結果の再生ではないので、リセットするたびに同じ物語が実際に再現されます。</p>
+<p><strong>1概念1ページ</strong> — 各ページは1つの問い（重みとは何か / なぜ少データで済むか / どこを動かすか）に集中し、同じ2つのドメイン（AとB）と同じネットワークを共通の道具として使い回します。</p>
+<p><strong>最小のモデルで本質を</strong> — 題材は1入力1出力の回帰（1→16→16→1の全結合ネット）です。CNNでも大規模モデルでも、転移学習・ファインチューニングで起きていることの本質はこの最小構成と同じです。</p>
+
+<h2>ローカルで開く</h2>
+<p>サーバー不要です。<code>index.html</code> をダブルクリックするか、お好みで:</p>
+<p><code>python3 -m http.server 8000</code> → <code>http://localhost:8000/</code></p>
+
+<footer>
+  <a href="https://github.com/Kenty-1030/inside-transfer-learning">github.com/Kenty-1030/inside-transfer-learning</a> — MIT License ・ 姉妹リポジトリ: <a href="https://github.com/Kenty-1030/cnn-visualizer">cnn-visualizer（CNNの「中身」を観る）</a>
+</footer>
+
+</div>
+</body>
+</html>
